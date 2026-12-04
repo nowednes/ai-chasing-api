@@ -91,3 +91,4 @@ export function fail(res, e) {
   const status = e instanceof HttpError ? e.status : 500;
   if (!(e instanceof HttpError)) console.error(e);
   send(res, status, { error: e instanceof HttpError ? e.message : '서버 오류가 발생했습니다.' });
+}

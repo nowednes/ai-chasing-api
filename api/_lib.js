@@ -1,9 +1,16 @@
 // 서버 전용 공통 코드 (파일명이 _ 로 시작하므로 Vercel이 API 경로로 노출하지 않음)
 // 비밀키는 환경변수에서만 읽고, 브라우저로 절대 보내지 않습니다.
 
-const SUPABASE_URL = (process.env.SUPABASE_URL || '').replace(/\/$/, '');
+// 'https://xxx.supabase.co' 만 필요. 뒤에 /rest/v1 등 어떤 경로가 붙어 있어도 주소의 앞부분(origin)만 사용
+function cleanUrl(v) {
+  v = (v || '').trim().replace(/^['"]|['"]$/g, '');
+  if (!v) return '';
+  if (!/^https?:\/\//i.test(v)) v = 'https://' + v;
+  try { return new URL(v).origin; } catch (_) { return ''; }
+}
+const SUPABASE_URL = cleanUrl(process.env.SUPABASE_URL);
 // 새 secret 키(sb_secret_...)와 예전 service_role 키 둘 다 지원
-const SERVICE_KEY = (process.env.SUPABASE_SECRET_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY || '').trim();
+const SERVICE_KEY = (process.env.SUPABASE_SECRET_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY || '').trim().replace(/^['"]|['"]$/g, '');
 const IS_JWT = SERVICE_KEY.startsWith('eyJ'); // 예전 service_role 키만 JWT 형식
 
 export const NAME_MAX = 12;
@@ -62,7 +69,14 @@ export async function sb(path, init = {}) {
     if (msg.includes('TIME_INVALID')) throw new HttpError(400, '생존 시간이 서버 기록과 맞지 않습니다.');
     if (msg.includes('NAME_INVALID')) throw new HttpError(400, '이름 형식이 올바르지 않습니다.');
     console.error('Supabase error', res.status, body);
-    throw new HttpError(502, '데이터베이스 처리 중 오류가 발생했습니다.');
+    // 원인 파악용 코드만 덧붙임 (비밀 정보는 포함하지 않음)
+    const code = (body && body.code) || res.status;
+    let hint = '';
+    if (code === '42501') hint = ' — 표 권한이 없습니다. schema.sql 의 grant 문을 실행하세요.';
+    else if (code === 'PGRST205' || code === '42P01') hint = ' — 랭킹 표가 없습니다. schema.sql 을 실행하세요.';
+    else if (res.status === 401 || res.status === 403) hint = ' — Supabase 키가 올바르지 않습니다.';
+    else if (code === 'PGRST125') hint = ' — SUPABASE_URL 값을 확인하세요.';
+    throw new HttpError(502, `데이터베이스 처리 중 오류가 발생했습니다. (코드: ${code})${hint} [서버 버전 2]`);
   }
   return body;
 }
